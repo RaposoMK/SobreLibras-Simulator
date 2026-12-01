@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Áudio + Leitura (TTS)</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 24px 16px;
+    line-height: 1.5;
+  }
+  h1 { font-size: 1.25rem; margin-bottom: 16px; }
+  textarea {
+    width: 100%;
+    min-height: 160px;
+    padding: 12px;
+    font-size: 1rem;
+    font-family: inherit;
+    border-radius: 10px;
+    border: 1px solid #8886;
+    background: #8881;
+    resize: vertical;
+  }
+  .botoes { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button {
+    font-size: 1rem;
+    padding: 12px 20px;
+    border-radius: 10px;
+    border: none;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  #tocar { background: #2563eb; color: #fff; }
+  #tocar:disabled { background: #2563eb88; cursor: default; }
+  #parar { background: #e5e7eb; color: #111; }
+  .status { margin-top: 12px; font-size: .9rem; opacity: .75; min-height: 1.2em; }
+</style>
+</head>
+<body>
+ <img width="70%" src="li.png" >
+ 
+<h1>SobreLibras Simulator</h1>
+  <p>Digite o texto e aperte o botão 🎧</p>
+
+<textarea id="texto" placeholder="Escreva aqui o que você quer ouvir..."></textarea>
+
+<div class="botoes">
+  <button id="tocar">▶ Tocar</button>
+  <button id="parar">■ Parar</button>
+</div>
+
+<div class="status" id="status">Pronto.</div>
+
+<!-- Coloque o arquivo audio.mp3 na MESMA pasta desta página -->
+<audio id="som" src="audio.mp3" preload="auto"></audio>
+ 
+<script>
+const textoEl  = document.getElementById('texto');
+const btnTocar = document.getElementById('tocar');
+const btnParar = document.getElementById('parar');
+const statusEl = document.getElementById('status');
+const som      = document.getElementById('som');
+
+let vozPt    = null;
+let cancelado = false;
+
+/* ---------- Vozes do sistema (TTS nativo) ---------- */
+function atualizarVozes() {
+  const vozes = speechSynthesis.getVoices();
+  vozPt = vozes.find(v => v.lang === 'pt-BR')
+       || vozes.find(v => v.lang && v.lang.toLowerCase().startsWith('pt'))
+       || null;
+}
+atualizarVozes();
+speechSynthesis.onvoiceschanged = atualizarVozes;
+
+function definirStatus(txt) { statusEl.textContent = txt; }
+
+/* ---------- Fala o texto com a voz do aparelho ---------- */
+function falar(texto) {
+  if (cancelado) return;
+
+  speechSynthesis.cancel(); // limpa qualquer fala anterior
+
+  setTimeout(() => {
+    if (cancelado) return;
+
+    const u = new SpeechSynthesisUtterance(texto);
+    if (vozPt) u.voice = vozPt;
+    u.lang  = vozPt ? vozPt.lang : 'pt-BR';
+    u.rate  = 1;
+    u.pitch = 1;
+
+    u.onstart = () => definirStatus('Lendo o texto...');
+    u.onend   = () => { if (!cancelado) { definirStatus('Pronto.'); btnTocar.disabled = false; } };
+    u.onerror = (e) => { definirStatus('Erro na fala: ' + e.error); btnTocar.disabled = false; };
+
+    speechSynthesis.speak(u);
+  }, 60);
+}
+
+/* ---------- Botão TOCAR ---------- */
+btnTocar.addEventListener('click', async () => {
+  const texto = textoEl.value.trim();
+
+  if (!texto) {
+    definirStatus('Escreva um texto primeiro 😊');
+    textoEl.focus();
+    return;
+  }
+  if (!('speechSynthesis' in window)) {
+    definirStatus('Este navegador não tem leitura de voz (TTS).');
+    return;
+  }
+
+  cancelado = false;
+  btnTocar.disabled = true;
+  speechSynthesis.cancel();
+
+  // "aquece" o TTS com o gesto do usuário (alguns navegadores exigem)
+  const aquece = new SpeechSynthesisUtterance(' ');
+  aquece.volume = 0;
+  speechSynthesis.speak(aquece);
+
+  /* ----- 1) Toca o audio.mp3 ----- */
+  definirStatus('Tocando o áudio...');
+  som.pause();
+  try { som.currentTime = 0; } catch (_) {}
+
+  let jaFalou = false;
+  const irParaFala = () => {
+    if (jaFalou || cancelado) return;
+    jaFalou = true;
+    definirStatus('Lendo o texto...');
+    falar(texto);
+  };
+
+  som.onended = irParaFala;   // áudio terminou → fala
+  som.onerror = irParaFala;   // áudio deu erro → fala direto
+
+  try {
+    await som.play();
+  } catch (err) {
+    console.warn('Não foi possível tocar o áudio:', err);
+    irParaFala();             // sem áudio → fala direto
+  }
+});
+
+/* ---------- Botão PARAR ---------- */
+btnParar.addEventListener('click', () => {
+  cancelado = true;
+  som.pause();
+  try { som.currentTime = 0; } catch (_) {}
+  speechSynthesis.cancel();
+  definirStatus('Parado.');
+  btnTocar.disabled = false;
+});
+</script>
+
+</body>
+</html>
